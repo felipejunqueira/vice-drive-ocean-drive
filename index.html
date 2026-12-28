@@ -379,6 +379,7 @@
   </div>
 </div>
 
+<div id="loader" style="position:fixed;inset:0;z-index:999;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 40%,#26103a,#07050c);color:#fff;font-family:system-ui,sans-serif;gap:12px;transition:opacity .25s"><div style="font-size:22px;font-weight:900;letter-spacing:3px;color:#ff2a85;text-shadow:0 0 18px #ff2a85">VICE DRIVE</div><div style="font-size:12px;letter-spacing:2px;color:#19f0ff;opacity:.9">CARREGANDO MOTOR 3D...</div></div>
 <div id="err">Não foi possível carregar o motor 3D (Three.js / WebGL). Verifique sua conexão com a internet e recarregue a página.</div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"
@@ -393,7 +394,14 @@ function bootGame() {
     return;
   }
   booted = true;
-  initViceDrive();
+  requestAnimationFrame(() => setTimeout(() => {
+    try {
+      initViceDrive();
+    } finally {
+      const ld = document.getElementById('loader');
+      if (ld) { ld.style.opacity = '0'; setTimeout(() => ld.remove(), 260); }
+    }
+  }, 20));
 }
 window.onload = bootGame;
 
@@ -410,9 +418,9 @@ function initViceDrive() {
     document.getElementById('err').style.display = 'block';
     return;
   }
-  const mobile = matchMedia('(pointer:coarse)').matches;
-  let quality = mobile ? 'med' : 'high';
-  renderer.setPixelRatio(Math.min(devicePixelRatio, mobile ? 1.15 : 1.5));
+  const mobile = matchMedia('(pointer:coarse)').matches || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  let quality = mobile ? 'low' : 'high';
+  renderer.setPixelRatio(Math.min(devicePixelRatio, mobile ? 0.8 : 1.5));
   document.body.prepend(renderer.domElement);
   const gl2 = renderer.capabilities.isWebGL2;
 
@@ -420,7 +428,14 @@ function initViceDrive() {
   scene.fog = new T.FogExp2(new T.Color(0x4a1d5c).convertSRGBToLinear(), 0.0038);
   const cam = new T.PerspectiveCamera(62, 1, 0.3, 1500);
 
-  const FX = { reflexo: true, bloom: true, volume: true, cinema: true, texturas: true, underglow: true };
+  const FX = {
+    reflexo: !mobile,
+    bloom: !mobile,
+    volume: true,
+    cinema: !mobile,
+    texturas: true,
+    underglow: true
+  };
 
   /* ---------- Liveries ---------- */
   const LIVERIES = [
@@ -468,39 +483,41 @@ function initViceDrive() {
       return [128 - dx / l * 127, 128 + dy / l * 127, 128 + 127 / l];
     }), rx, ry);
   }
-  const n4 = noise(512, 128), n5 = noise(512, 240), n1 = noise(256, 32), n2 = noise(256, 96), n3 = noise(256, 6);
-  const hSt = (x, y) => n1(x % 256, y % 256) * 0.45 + n2(x % 256, y % 256) * 0.3 + n4(x, y) * 0.25 - ((y % 128) < 3 ? 0.5 : 0);
-  const streak = noise(512, 48);
-  const stuccoMap = canvasTex(512, c => pixels(c, 512, (x, y) => {
-    const v = 190 + hSt(x, y) * 60 - Math.max(0, streak(x, (y / 9) | 0) - 0.55) * 150 - (n3(x % 256, y % 256) > 0.65 ? 12 : 0) - ((y % 128) < 3 ? 45 : 0);
+  const TS = mobile ? 128 : 512, TS2 = mobile ? 64 : 256;
+  const n4 = noise(TS, mobile ? 32 : 128), n5 = noise(TS, mobile ? 64 : 240), n1 = noise(TS2, mobile ? 16 : 32), n2 = noise(TS2, mobile ? 32 : 96), n3 = noise(TS2, 6);
+  const hSt = (x, y) => n1(x % TS2, y % TS2) * 0.45 + n2(x % TS2, y % TS2) * 0.3 + n4(x, y) * 0.25 - ((y % (TS >> 2)) < 2 ? 0.5 : 0);
+  const streak = noise(TS, mobile ? 24 : 48);
+  const stuccoMap = canvasTex(TS, c => pixels(c, TS, (x, y) => {
+    const v = 190 + hSt(x, y) * 60 - Math.max(0, streak(x, (y / 9) | 0) - 0.55) * 150 - (n3(x % TS2, y % TS2) > 0.65 ? 12 : 0) - ((y % (TS >> 2)) < 2 ? 45 : 0);
     return [v, v * 0.98, v * 0.95];
   }), 1, 2, true);
-  const stuccoNor = normalTex(512, hSt, 3.5, 2, 3);
+  const stuccoNor = normalTex(TS, hSt, 3.5, 2, 3);
   const hAs = (x, y) => n4(x, y) * 0.6 + n5(x, y) * 0.4;
-  const asMap = canvasTex(512, c => {
-    pixels(c, 512, (x, y) => {
-      const a = hAs(x, y), v = 18 + a * 34 + (n5(x, y) > 0.82 ? 38 : 0) - (n1(x % 256, y % 256) > 0.7 ? 6 : 0);
+  const asMap = canvasTex(TS, c => {
+    pixels(c, TS, (x, y) => {
+      const a = hAs(x, y), v = 18 + a * 34 + (n5(x, y) > 0.82 ? 38 : 0) - (n1(x % TS2, y % TS2) > 0.7 ? 6 : 0);
       return [v, v, v + 2];
     });
     c.strokeStyle = '#050505';
-    for (let i = 0; i < 14; i++) {
-      let x = R() * 512, y = R() * 512;
+    for (let i = 0; i < (mobile ? 8 : 14); i++) {
+      let x = R() * TS, y = R() * TS;
       c.lineWidth = 0.6 + R(); c.beginPath(); c.moveTo(x, y);
-      for (let k = 0; k < 9; k++) { x += (R() - 0.5) * 30; y += R() * 18; c.lineTo(x, y); }
+      for (let k = 0; k < 9; k++) { x += (R() - 0.5) * (TS * 0.06); y += R() * (TS * 0.04); c.lineTo(x, y); }
       c.stroke();
     }
   }, 4, 81, true);
-  const asNor = normalTex(512, hAs, 2.4, 4, 81);
+  const asNor = normalTex(TS, hAs, 2.4, 4, 81);
   const scr = (c, s, bg, col, n) => {
     c.fillStyle = bg; c.fillRect(0, 0, s, s); c.strokeStyle = col;
     for (let i = 0; i < n; i++) {
-      const x = R() * s, y = R() * s, a = (R() - 0.5) * 0.7, l = 8 + R() * 70;
+      const x = R() * s, y = R() * s, a = (R() - 0.5) * 0.7, l = 8 + R() * (s * 0.14);
       c.lineWidth = 0.4 + R() * 0.9; c.globalAlpha = 0.3 + R() * 0.7;
       c.beginPath(); c.moveTo(x, y); c.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); c.stroke();
     }
   };
-  const scrRough = canvasTex(512, (c, s) => scr(c, s, '#383838', '#fff', 350), 0.45, 0.9);
-  const scrBump = canvasTex(512, (c, s) => scr(c, s, '#808080', '#000', 350), 0.45, 0.9);
+  const scrSize = mobile ? 128 : 512, scrCount = mobile ? 120 : 350;
+  const scrRough = canvasTex(scrSize, (c, s) => scr(c, s, '#383838', '#fff', scrCount), 0.45, 0.9);
+  const scrBump = canvasTex(scrSize, (c, s) => scr(c, s, '#808080', '#000', scrCount), 0.45, 0.9);
 
   /* ---------- Procedural Sky & Dual PMREM ---------- */
   const skyMat = new T.ShaderMaterial({
@@ -728,8 +745,8 @@ gl_FragColor=vec4(col,1.);
     scene.add(m); grounds.push(m); return m;
   }
   const rtOpt = { type: gl2 ? T.HalfFloatType : T.UnsignedByteType, minFilter: T.LinearFilter, magFilter: T.LinearFilter };
-  const mirrorRT = new T.WebGLRenderTarget(512, 512, Object.assign({}, rtOpt, gl2 ? { minFilter: T.LinearMipmapLinearFilter } : {}));
-  mirrorRT.texture.generateMipmaps = gl2;
+  const mirrorRT = new T.WebGLRenderTarget(mobile ? 128 : 512, mobile ? 128 : 512, Object.assign({}, rtOpt, (gl2 && !mobile) ? { minFilter: T.LinearMipmapLinearFilter } : {}));
+  mirrorRT.texture.generateMipmaps = gl2 && !mobile;
   const uRefl = { tRefl: { value: mirrorRT.texture }, texM: { value: new T.Matrix4() }, uRefl: { value: 1 }, uRain: { value: 0 }, t: { value: 0 } };
   const roadMat = std({ map: asMap, normalMap: asNor, roughness: 0.55, metalness: 0.1, envMapIntensity: 0.2 });
   roadMat.onBeforeCompile = s => {
@@ -910,7 +927,7 @@ gl_FragColor=vec4(col,1.);
   body.add(underglowGroup);
 
   // Metallic Flake & Clearcoat Raindrops
-  const flake = normalTex(256, () => R(), 0.5, 3, 3); paint.normalMap = flake; paint.normalScale.set(0.12, 0.12);
+  const flake = normalTex(mobile ? 64 : 256, () => R(), 0.5, 3, 3); paint.normalMap = flake; paint.normalScale.set(0.12, 0.12);
   const drops = (() => {
     const h = new Float32Array(256 * 256);
     for (let i = 0; i < 420; i++) {
@@ -920,18 +937,19 @@ gl_FragColor=vec4(col,1.);
         if (d < 1) { const p = (x + j + 256) % 256 + ((y + k + 256) % 256) * 256; h[p] = Math.max(h[p], Math.sqrt(1 - d) * r); }
       }
     }
-    return normalTex(256, (x, y) => h[y * 256 + x], 0.45, 2, 2);
+    return mobile ? null : normalTex(256, (x, y) => h[y * 256 + x], 0.45, 2, 2);
   })();
-  paint.clearcoatNormalMap = drops; paint.clearcoatNormalScale.set(0.6, 0.6);
+  if (drops) { paint.clearcoatNormalMap = drops; paint.clearcoatNormalScale.set(0.6, 0.6); }
 
-  const cubeRT = new T.WebGLCubeRenderTarget(mobile ? 128 : 256, {
+  const cubeRT = mobile ? null : new T.WebGLCubeRenderTarget(256, {
     type: gl2 ? T.HalfFloatType : T.UnsignedByteType, generateMipmaps: gl2,
     minFilter: gl2 ? T.LinearMipmapLinearFilter : T.LinearFilter
   });
-  const cube = new T.CubeCamera(0.6, 400, cubeRT); scene.add(cube);
-  paint.envMap = cubeRT.texture;
+  const cube = cubeRT ? new T.CubeCamera(0.6, 400, cubeRT) : null;
+  if (cube) { scene.add(cube); paint.envMap = cubeRT.texture; }
   let own = false, face = 0, tick = 0;
   function carEnv() {
+    if (!cube || quality !== 'high') return;
     if (tick++ % 2 && tick > 14) return;
     if (!own) {
       own = true;
@@ -1118,7 +1136,7 @@ gl_FragColor=vec4(c*k*edge*pow(max(a,0.),1.25)*(1.-smoothstep(.9,1.,a)*.35)*dust
     m.frustumCulled = false; return m;
   }
   const rain = new T.Group();
-  rain.add(drop(mobile ? 2200 : 4800, `void main(){float sp=15.+seed.w*9.;
+  rain.add(drop(mobile ? 850 : 4800, `void main(){float sp=15.+seed.w*9.;
 vec3 p=vec3(mod(seed.x*44.-o.x+22.,44.)-22.+o.x,mod(seed.y*16.-t*sp,16.),mod(seed.z*44.-o.y+22.,44.)-22.+o.y);
 vec3 dir=normalize(vec3(.07+.05*sin(t*.7+seed.z*6.),1.,.03*sin(t*.5+seed.x*9.)));
 vec3 side=normalize(cross(dir,cameraPosition-p));float len=.35+seed.w*.65,dist=length(cameraPosition-p);
@@ -1126,7 +1144,7 @@ vec3 l=vec3(abs(p.x)-10.,p.y-5.5,mod(p.z+7.5,15.)-7.5);float lamp=exp(-dot(l,l)*
 col=mix(vec3(.62,.7,.82),vec3(1.6,1.,.45),lamp);al=(.24+.65*lamp)*(.55+seed.z*.45)*smoothstep(1.2,5.,dist)*(1.-smoothstep(16.,24.,dist));q=position.xy+.5;
 p+=dir*position.y*len+side*position.x*(.019+seed.x*.016);gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
     `void main(){float a=(1.-abs(q.x*2.-1.))*sin(q.y*3.14159);gl_FragColor=vec4(col*a*al*w,1.);}`));
-  rain.add(drop(mobile ? 500 : 1100, `void main(){float k=t*(2.2+seed.w)+seed.y*7.,ph=fract(k),j=floor(k);
+  rain.add(drop(mobile ? 180 : 1100, `void main(){float k=t*(2.2+seed.w)+seed.y*7.,ph=fract(k),j=floor(k);
 vec2 r=fract(seed.xz+j*vec2(.618,.381));vec3 p=vec3(mod(r.x*30.-o.x+15.,30.)-15.+o.x,.02,mod(r.y*30.-o.y+15.,30.)-15.+o.y);
 vec3 right=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]);q=vec2(position.x*2.,position.y+.5);al=ph;col=vec3(.75,.72,.68);
 p+=right*position.x*.26+vec3(0.,(position.y+.5)*.13,0.);gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
@@ -1197,12 +1215,12 @@ p+=(r*position.x+u*position.y)*5.5;gl_Position=projectionMatrix*viewMatrix*vec4(
   const pass = (m, rt) => { quad.material = m; renderer.setRenderTarget(rt); renderer.render(qs, qc); };
 
   function makeSceneRT(useMSAA) {
-    if (useMSAA && gl2 && T.WebGLMultisampleRenderTarget) {
+    if (useMSAA && !mobile && gl2 && T.WebGLMultisampleRenderTarget) {
       try { return new T.WebGLMultisampleRenderTarget(4, 4, rtOpt); } catch (e) {}
     }
     return new T.WebGLRenderTarget(4, 4, rtOpt);
   }
-  let sceneRT = makeSceneRT(quality !== 'low');
+  let sceneRT = makeSceneRT(!mobile && quality === 'high');
   const mips = [0, 1, 2, 3, 4].map(() => [new T.WebGLRenderTarget(4, 4, rtOpt), new T.WebGLRenderTarget(4, 4, rtOpt)]);
   const down = pm(`uniform sampler2D t;uniform vec2 px;uniform float th;void main(){vec3 c=vec3(0.);
 for(int x=0;x<2;x++)for(int y=0;y<2;y++)c+=texture2D(t,u+(vec2(float(x),float(y))-.5)*px).rgb*.25;
@@ -1234,7 +1252,7 @@ gl_FragColor=vec4(c,1.);}`, U);
 
   function resize() {
     const w = innerWidth, h = innerHeight;
-    const maxPR = quality === 'low' ? 0.85 : quality === 'med' ? 1.15 : 1.5;
+    const maxPR = quality === 'low' ? 0.8 : quality === 'med' ? 1.05 : 1.5;
     renderer.setPixelRatio(Math.min(devicePixelRatio, maxPR));
     const p = renderer.getPixelRatio(), W = Math.max(2, w * p | 0), H = Math.max(2, h * p | 0);
     renderer.setSize(w, h);
@@ -1242,7 +1260,7 @@ gl_FragColor=vec4(c,1.);}`, U);
     cam.updateProjectionMatrix();
     sceneRT.setSize(W, H);
     U.res.value.set(W, H);
-    const reflScale = quality === 'low' ? 0.38 : quality === 'med' ? 0.52 : 0.65;
+    const reflScale = quality === 'low' ? 0.25 : quality === 'med' ? 0.36 : 0.6;
     mirrorRT.setSize(Math.max(64, W * reflScale | 0), Math.max(64, H * reflScale | 0));
     mips.forEach((m, i) => m.forEach(r => r.setSize(Math.max(1, W >> (i + 1)), Math.max(1, H >> (i + 1)))));
   }
@@ -1395,7 +1413,7 @@ gl_FragColor=vec4(c,1.);}`, U);
   const fxWrap = el('fxBtns');
   fxList.forEach(([k, label]) => {
     const b = document.createElement('button');
-    b.className = 'dr-btn active'; b.textContent = label;
+    b.className = 'dr-btn ' + (FX[k] ? 'active' : 'off'); b.dataset.fx = k; b.textContent = label;
     b.onpointerdown = e => {
       e.preventDefault(); e.stopPropagation();
       FX[k] = !FX[k]; b.classList.toggle('active', FX[k]); b.classList.toggle('off', !FX[k]);
@@ -1412,11 +1430,26 @@ gl_FragColor=vec4(c,1.);}`, U);
     fxWrap.appendChild(b);
   });
 
+  function syncFxBtns() {
+    document.querySelectorAll('#fxBtns .dr-btn').forEach(b => {
+      const on = !!FX[b.dataset.fx];
+      b.classList.toggle('active', on);
+      b.classList.toggle('off', !on);
+    });
+  }
   function setQuality(q) {
     quality = q;
     document.querySelectorAll('#qualBtns .dr-btn').forEach(b => b.classList.toggle('active', b.dataset.q === q));
+    if (q === 'low') {
+      FX.reflexo = false; FX.bloom = false; FX.cinema = false;
+    } else if (q === 'med') {
+      FX.reflexo = !mobile; FX.bloom = true; FX.cinema = true;
+    } else {
+      FX.reflexo = true; FX.bloom = true; FX.cinema = true;
+    }
+    syncFxBtns();
     const oldRT = sceneRT;
-    sceneRT = makeSceneRT(q !== 'low');
+    sceneRT = makeSceneRT(!mobile && q === 'high');
     U.t.value = sceneRT.texture;
     if (oldRT) oldRT.dispose();
     resize();
@@ -1555,7 +1588,9 @@ gl_FragColor=vec4(c,1.);}`, U);
     }
   }
 
+  let frameIdx = 0;
   function frame(now) {
+    frameIdx++;
     requestAnimationFrame(frame);
     const dt = Math.min((now - last) / 1000, 0.05); last = now;
     uT.value = (now / 1000) % 1000;
@@ -1761,22 +1796,38 @@ gl_FragColor=vec4(c,1.);}`, U);
     halo.visible = FX.volume;
     rU.o.value.set(cam.position.x, cam.position.z);
 
-    // Render Reflections + Main Pass + Bloom + Tonemapping
+    // Render Reflections + Fast 1-Pass Direct Render (Low/Mobile) OR Full Post-Processing (Med/High)
     uRefl.uRefl.value = FX.reflexo ? 1 : 0;
-    if (FX.reflexo) { reflect(); carEnv(); }
-    renderer.setRenderTarget(sceneRT); renderer.render(scene, cam);
-    U.bk.value = FX.bloom ? 1 : 0; U.gr.value = FX.cinema ? 1 : 0;
-    U.spd.value = Math.min(1.4, absSpd / 55 + (usingNitro ? 0.45 : 0));
-    if (FX.bloom) {
-      let src = sceneRT;
-      mips.forEach(([a, b], i) => {
-        down.uniforms.t.value = src.texture; down.uniforms.px.value.set(1 / src.width, 1 / src.height); down.uniforms.th.value = i ? 0 : 1.45; pass(down, a);
-        blur.uniforms.t.value = a.texture; blur.uniforms.d.value.set(1 / a.width, 0); pass(blur, b);
-        blur.uniforms.t.value = b.texture; blur.uniforms.d.value.set(0, 1 / a.height); pass(blur, a);
-        src = a;
-      });
+    if (FX.reflexo) {
+      if (quality === 'high' || (frameIdx & 1) === 0) reflect();
+      carEnv();
     }
-    pass(final, null);
+    if (!FX.bloom && !FX.cinema) {
+      renderer.toneMapping = T.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.05;
+      renderer.outputEncoding = T.sRGBEncoding;
+      renderer.setRenderTarget(null);
+      renderer.render(scene, cam);
+    } else {
+      renderer.toneMapping = T.NoToneMapping;
+      renderer.outputEncoding = T.LinearEncoding;
+      renderer.setRenderTarget(sceneRT);
+      renderer.render(scene, cam);
+      U.bk.value = FX.bloom ? 1 : 0; U.gr.value = FX.cinema ? 1 : 0;
+      U.spd.value = Math.min(1.4, absSpd / 55 + (usingNitro ? 0.45 : 0));
+      if (FX.bloom) {
+        let srcRT = sceneRT;
+        const mipCount = quality === 'high' ? 5 : 3;
+        for (let i = 0; i < mipCount; i++) {
+          const [a, b] = mips[i];
+          down.uniforms.t.value = srcRT.texture; down.uniforms.px.value.set(1 / srcRT.width, 1 / srcRT.height); down.uniforms.th.value = i ? 0 : 1.45; pass(down, a);
+          blur.uniforms.t.value = a.texture; blur.uniforms.d.value.set(1 / a.width, 0); pass(blur, b);
+          blur.uniforms.t.value = b.texture; blur.uniforms.d.value.set(0, 1 / a.height); pass(blur, a);
+          srcRT = a;
+        }
+      }
+      pass(final, null);
+    }
 
     // HUD Readouts
     el('spdVal').textContent = kmh;
