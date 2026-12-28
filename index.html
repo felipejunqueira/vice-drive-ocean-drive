@@ -1230,7 +1230,7 @@ p+=(r*position.x+u*position.y)*5.5;gl_Position=projectionMatrix*viewMatrix*vec4(
     U.wet.value = w;
     rain.visible = w > 0.03;
     rU.w.value = w * (storm ? 1.45 : 1.0);
-    paint.clearcoatNormalScale.set(0.6 * w, 0.6 * w);
+    if (paint.clearcoatNormalScale) paint.clearcoatNormalScale.set(0.6 * w, 0.6 * w);
     if (rainGain) rainGain.gain.setTargetAtTime(w * (storm ? 0.095 : 0.055), ac.currentTime, 0.15);
   }
 
@@ -1448,8 +1448,8 @@ gl_FragColor=vec4(c,1.);}`, U);
       if (k === 'underglow') underglowGroup.visible = FX[k];
       if (k === 'texturas') {
         const on = FX[k];
-        stucco.map = on ? stuccoMap : null; stucco.normalMap = on ? stuccoNor : null;
-        paint.normalMap = on ? flake : null; paint.roughnessMap = on ? scrRough : null; paint.roughness = on ? 1 : 0.25;
+        stucco.map = on ? stuccoMap : null; if (!mobile) stucco.normalMap = on ? stuccoNor : null;
+        if (!mobile) { paint.normalMap = on ? flake : null; paint.roughnessMap = on ? scrRough : null; paint.roughness = on ? 1 : 0.25; }
         roadMat.map = on ? asMap : null; roadMat.color.set(on ? 0xffffff : 0x141418);
         stucco.needsUpdate = paint.needsUpdate = roadMat.needsUpdate = true;
       }
